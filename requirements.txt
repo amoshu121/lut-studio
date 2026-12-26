@@ -3,3 +3,4 @@ torchvision>=0.21
 Pillow>=10
 tqdm>=4.65
 numpy>=1.26
+scipy>=1.11

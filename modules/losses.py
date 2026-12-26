@@ -32,3 +32,18 @@ def lut_identity_loss(
     weight = (1.0 + shadow_boost * shadow_mask).unsqueeze(0).unsqueeze(-1)  # [1,N,N,N,1]
 
     return ((lut - target).abs() * weight).mean()
+
+
+def curvature_loss(lut: torch.Tensor) -> torch.Tensor:
+    """Penalize bending while leaving affine RGB transforms unpenalized."""
+    if min(lut.shape[1:4]) < 3:
+        return lut.sum() * 0
+    return sum(lut.diff(n=2, dim=i).square().mean() for i in (1, 2, 3))
+
+
+def labeled_l1(predicted, target, mask):
+    """Normalize by the number of labeled samples in a mixed batch."""
+    selected = mask.reshape(-1).bool()
+    if not selected.any():
+        return predicted.sum() * 0
+    return (predicted[selected] - target[selected]).abs().mean()

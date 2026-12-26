@@ -42,3 +42,16 @@ class LutTest(unittest.TestCase):
             file.write_text("LUT_3D_SIZE 2\n0 0 0\n")
             with self.assertRaises(ValueError):
                 load_cube(file)
+
+
+class TrainingLossTest(unittest.TestCase):
+    def test_linear_grid_and_mask(self):
+        from modules.losses import curvature_loss, labeled_l1
+        grid = create_identity_lut(5)[None, ...]
+        self.assertEqual(curvature_loss(grid).item(), 0)
+        self.assertGreater(curvature_loss(grid.square()).item(), 0)
+        x = torch.ones(2, 3, 3, 3, 3, requires_grad=True)
+        loss = labeled_l1(x, torch.zeros_like(x), torch.tensor([1, 0]))
+        self.assertEqual(loss.item(), 1)
+        loss.backward()
+        self.assertEqual(x.grad[1].abs().sum().item(), 0)

@@ -10,6 +10,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
+from modules.losses import curvature_loss, labeled_l1
 from modules import (
     StyleEncoder,
     ConditionalLUTVolumeDiscriminator,
@@ -71,6 +72,10 @@ def parse_args():
                              "with --pretrained_encoder to preserve ImageNet features.")
     parser.add_argument("--lambda_rec", type=float, default=100.0)
     parser.add_argument("--lambda_adv", type=float, default=1.0)
+    parser.add_argument("--lambda_curve", type=float, default=0.0,
+                        help="Squared second differences on the RGB lattice")
+    parser.add_argument("--clip_grad", type=float, default=1.0,
+                        help="Maximum generator gradient norm (0 disables)")
     parser.add_argument("--lambda_tv", type=float, default=0.1)
     parser.add_argument("--lambda_id", type=float, default=0.2)
     parser.add_argument("--lambda_lut", type=float, default=1.0,
@@ -432,8 +437,7 @@ def main():
 
             loss_G_lut = torch.tensor(0.0, device=device)
             if lut_gt is not None and lut_mask is not None and args.lambda_lut > 0:
-                mask = lut_mask.view(B, 1, 1, 1, 1)
-                loss_G_lut = ((lut - lut_gt).abs() * mask).mean()
+                loss_G_lut = labeled_l1(lut, lut_gt, lut_mask)
 
             loss_G = (args.lambda_adv * loss_G_adv +
                       args.lambda_rec * loss_G_rec +
@@ -442,7 +446,12 @@ def main():
                       args.lambda_lut * loss_G_lut +
                       args.lambda_lut_adv * loss_G_lut_adv)
 
+            if args.lambda_curve:
+                loss_G = loss_G + args.lambda_curve * curvature_loss(lut)
             loss_G.backward()
+            if args.clip_grad > 0:
+                torch.nn.utils.clip_grad_norm_(
+                    [p for group in optimizer_G.param_groups for p in group["params"]], args.clip_grad)
             optimizer_G.step()
 
             running_G += loss_G.item()
