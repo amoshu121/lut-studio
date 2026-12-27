@@ -4,9 +4,42 @@ Fit a 3D color lookup table, inspect the result on a photograph and export a reu
 
 **[▶ Open the color lab](https://amoshu121.github.io/lut-studio/)**　 · 　[Quick start](#fit-a-table)　 · 　[Training](#image-conditioned-training)　 · 　[Checks](https://github.com/amoshu121/lut-studio/actions/workflows/checks.yml)
 
-[![The same mountain scene before and after the Ember LUT, with a draggable divider and strength controls](docs/preview.png)](https://amoshu121.github.io/lut-studio/)
+[![The mountain scene before and after neural grading, with a draggable divider and strength controls](docs/preview.png)](https://amoshu121.github.io/lut-studio/)
 
-*Ember at full strength on [Mountain Landscape at Sunset](https://commons.wikimedia.org/wiki/File:Mountain_Landscape_at_Sunset_(50299037338).jpg) by Glacier National Park, public domain.*
+*Adaptive at full strength on [Mountain Landscape at Sunset](https://commons.wikimedia.org/wiki/File:Mountain_Landscape_at_Sunset_(50299037338).jpg) by Glacier National Park, public domain.*
+
+### Adaptive neural grading
+
+The browser runs a [trained image encoder and eight learned LUT bases](adaptive.py) on your device. A small convolutional network reads the image alongside channel statistics and predicts a mixture of 3D color transforms. The selected table applies to the whole image. A global LUT cannot make spatially selective edits.
+
+| 150 unseen photographs | Mean PSNR ↑ | Mean absolute RGB error ↓ |
+| --- | ---: | ---: |
+| Unchanged input | 21.02 dB | 0.0857 |
+| Average table across training photos | 21.87 dB | 0.0778 |
+| **Adaptive** | **22.48 dB** | **0.0723** |
+
+The experiment uses paired JPEG previews from [MIT–Adobe FiveK](https://data.csail.mit.edu/graphics/fivek/). Expert A supplies the input. Expert C supplies the training target and evaluation reference only. All metrics use 48 × 48 RGB images, with channel values in [0, 1]. They measure resemblance to one editor's rendering at thumbnail resolution. Full-resolution RAW enhancement and aesthetic preference remain untested.
+
+<details>
+<summary><b>Reproduce the training or export a table from a new photo</b></summary>
+
+Install PyTorch, torchvision, Pillow and NumPy. Use the [trained weights](weights/adaptive.pt) to export directly.
+
+```sh
+python adaptive.py --input docs/reflection.jpg --out outputs/scene.cube
+```
+
+For research use, review the [Adobe](https://data.csail.mit.edu/graphics/fivek/legal/LicenseAdobe.txt) and [Adobe–MIT](https://data.csail.mit.edu/graphics/fivek/legal/LicenseAdobeMIT.txt) terms before downloading. Cite Bychkovsky, Paris, Chan and Durand, *Learning Photographic Global Tonal Adjustment with a Database of Input / Output Image Pairs*, CVPR 2011.
+
+```sh
+python fivek.py data/five
+python adaptive.py --train data/five
+python export_web.py
+```
+
+Shuffle the FiveK index with seed 121. The first 1,200 scenes train the encoder and decoder, the next 150 select the checkpoint, and the last 150 measure performance. AdamW, a cosine schedule, paired flips and curvature and monotonicity penalties run for 36 epochs. Validation PSNR peaked at epoch 5. [Training history and test results](weights/adaptive.json) · [Browser inference](docs/neural.js)
+
+</details>
 
 ### Try a grade
 
@@ -20,7 +53,7 @@ Open a local photo, drag the divider and lower the strength to blend the grade w
 
 ### Fit a table
 
-The browser uses three tables fitted offline. Regenerate them with Python 3.12, or pass aligned RGB samples from your own paired images. Each table stores 729 RGB triplets in red-fastest order.
+The three fixed looks use tables fitted offline. Regenerate them with Python 3.12, or pass aligned RGB samples from your own paired images. Each table stores 729 RGB triplets in red-fastest order.
 
 ```sh
 python -m pip install numpy scipy
@@ -59,6 +92,6 @@ python train.py --content_dir data/original --target_dir data/graded --generator
 python export_lut.py --ckpt checkpoints/best.pth --style reference.jpg --lut_path outputs/grade.cube
 ```
 
-For the optional local UI, install `gradio` and run `python app.py --ckpt checkpoints/best.pth`. Supply trusted checkpoints. The repository includes the three calibrated tables and excludes third-party presets and neural weights.
+For the optional local UI, install `gradio` and run `python app.py --ckpt checkpoints/best.pth`. Supply trusted checkpoints. The adaptive weights above are specific to the eight-basis network. This separate reference-style GAN requires its own checkpoint.
 
 [Cube I/O](lut_io.py) supports normalized RGB domains. Legacy blue-fastest exports require conversion before reuse.

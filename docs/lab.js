@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), buttons=[...document.querySelectorAll('.grade')];
 const tables={},n=9,raw=$('input'),result=$('result');
-let selected='ember',imageData,graded,frame,example,version=0;
+let selected='adaptive',imageData,graded,frame,example,version=0,network;
 function grade(input, table) {
   const dst=new ImageData(input.width,input.height), x=input.data,y=dst.data;
   for(let p=0;p<x.length;p+=4) {
@@ -39,6 +39,10 @@ function show(img){
   for(const c of [raw,result]){c.width=w;c.height=h}
   $('stage').style.aspectRatio=w/h>1.2?w+'/'+h:'1/1';
   const ctx=raw.getContext('2d');ctx.drawImage(img,0,0,w,h);imageData=ctx.getImageData(0,0,w,h);
+  const thumb=document.createElement('canvas');thumb.width=thumb.height=48;
+  const small=thumb.getContext('2d');small.imageSmoothingQuality='high';
+  small.drawImage(img,0,0,48,48);
+  tables.adaptive=adaptiveTable(small.getImageData(0,0,48,48).data,network);
   for(const btn of buttons){
     const c=btn.querySelector('canvas');c.width=128;c.height=78;
     const s=Math.max(128/w,78/h),q=c.getContext('2d');
@@ -67,9 +71,11 @@ $('file').onchange=async e=>{
   try{const img=await createImageBitmap(file);if(id===version)show(img);img.close()}
   catch{$('status').textContent='Unable to load this photo.'}e.target.value='';
 };
-$('reset').onclick=()=>{if(!example)return;version++;$('level').value=100;$('split').value=45;$('split').oninput();selected='ember';show(example)};
+$('reset').onclick=()=>{if(!example)return;version++;$('level').value=100;$('split').value=45;$('split').oninput();selected='adaptive';show(example)};
 async function init(){
+  network=await (await fetch('adaptive.json')).json();
   for(const btn of buttons){
+    if(btn.dataset.name==='adaptive'){btn.onclick=()=>select('adaptive');continue}
     const name=btn.dataset.name, file=await fetch(name+'.cube');
     if(!file.ok)throw Error(name);
     const values=(await file.text()).trim().split('\n').slice(1).join(' ').split(/\s+/).map(Number);

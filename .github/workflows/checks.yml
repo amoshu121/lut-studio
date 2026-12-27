@@ -15,7 +15,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pip install Pillow numpy tqdm
-      - run: python -m unittest -v test_lut
+      - run: python -m unittest -v test_lut test_adaptive
       - run: python demo.py
       - run: python train.py --help
       - run: python export_lut.py --help
