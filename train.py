@@ -1,4 +1,5 @@
 import argparse
+import json
 import math
 import os
 import random
@@ -32,6 +33,8 @@ def parse_args():
                         help="Path to target (styled) images for single-style training")
     parser.add_argument("--style_root", type=str, default=None,
                         help="Root folder with style reference images (multi-style)")
+    parser.add_argument("--val_style_root", type=str, default=None,
+                        help="Separate reference photos for validation, with the same style names")
     parser.add_argument("--target_root", type=str, default=None,
                         help="Root folder with target images (multi-style)")
     parser.add_argument("--lut_root", type=str, default=None,
@@ -109,6 +112,8 @@ def parse_args():
                         help="Also save a per-epoch checkpoint every N epochs (0 = only best/last)")
     parser.add_argument("--resume", type=str, default=None,
                         help="Optional checkpoint to warm-start encoder/generator")
+    parser.add_argument("--continue_run", action="store_true",
+                        help="Restore the last complete epoch including optimizer and RNG state")
     parser.add_argument("--save_dir", type=str, default="checkpoints")
     parser.add_argument("--device", type=str, default="cuda")
     return parser.parse_args()
@@ -208,13 +213,13 @@ def main():
 
     # Dataset & loader. Build two views over the same files: one (train) with augmentation,
     # one (val) without, so validation metrics stay clean and comparable.
-    def build_dataset(augment: bool):
+    def build_dataset(augment: bool, validation=False):
         if args.style_root or args.target_root:
             if not args.style_root or not args.target_root:
                 raise ValueError("Both --style_root and --target_root are required for multi-style training")
             return MultiStyleLUTDataset(
                 content_dir=args.content_dir,
-                style_root=args.style_root,
+                style_root=(args.val_style_root or args.style_root) if validation else args.style_root,
                 target_root=args.target_root,
                 image_size=args.image_size,
                 style_norm=style_norm,
@@ -240,7 +245,9 @@ def main():
 
     val_loader = None
     if val_idx:
-        val_base = build_dataset(augment=False)
+        val_base = build_dataset(augment=False, validation=True)
+        if args.val_style_root and [(k,p) for k,p,_ in val_base.samples] != [(k,p) for k,p,_ in train_base.samples]:
+            raise ValueError("Validation references must cover the same styles as training")
         val_set = Subset(val_base, val_idx)
         val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False,
                                 num_workers=args.num_workers, pin_memory=device.startswith("cuda"))
@@ -328,18 +335,27 @@ def main():
 
     style_norm_resolved = style_norm
 
-    def save_ckpt(path, epoch):
+    optim = [opt for opt in [optimizer_G, optimizer_D, optimizer_lut_D] if opt is not None]
+    sched = [s for s in [scheduler_G, scheduler_D, scheduler_lut_D] if s is not None]
+    def save_ckpt(path, epoch, full=False):
         ckpt_args = dict(vars(args))
         ckpt_args["style_norm"] = style_norm_resolved
         ckpt_args["zero_mean"] = not args.no_zero_mean
-        torch.save({
+        state = {
             "encoder": encoder.state_dict(),
             "generator": generator.state_dict(),
             "discriminator": discriminator.state_dict() if discriminator is not None else None,
             "lut_discriminator": lut_discriminator.state_dict() if lut_discriminator is not None else None,
             "epoch": epoch,
             "args": ckpt_args,
-        }, path)
+        }
+        if full:
+            state.update(optim=[o.state_dict() for o in optim], sched=[s.state_dict() for s in sched],
+                         rng=random.getstate(), cpu=torch.get_rng_state(), best_score=best_score,
+                         cuda=torch.cuda.get_rng_state_all() if device.startswith('cuda') else [],
+                         history=history)
+        torch.save(state, path + ".partial")
+        os.replace(path + ".partial", path)
 
     steps_per_epoch = len(dataloader)
     if args.max_steps:
@@ -352,7 +368,27 @@ def main():
     best_path = os.path.join(args.save_dir, "best.pth")
     last_path = os.path.join(args.save_dir, "last.pth")
 
-    for epoch in range(args.epochs):
+    history = []
+    first = 0
+    if args.continue_run and os.path.isfile(last_path):
+        state = torch.load(last_path, map_location="cpu", weights_only=True)
+        for field in ("epochs", "batch_size", "seed", "lut_size", "generator_arch", "image_size", "val_ratio"):
+            if state["args"][field] != getattr(args, field):
+                raise ValueError(f"Cannot change {field} when continuing a run")
+        for key, module in (("encoder",encoder),("generator",generator),("discriminator",discriminator),
+                            ("lut_discriminator",lut_discriminator)):
+            if module is not None:
+                module.load_state_dict(state[key])
+        for obj, prev in zip(optim+sched, state["optim"]+state["sched"], strict=True):
+            obj.load_state_dict(prev)
+        first, best_score, history = state["epoch"], state["best_score"], state["history"]
+        random.setstate(state["rng"])
+        torch.set_rng_state(state["cpu"])
+        if device.startswith("cuda"):
+            torch.cuda.set_rng_state_all(state["cuda"])
+        progress.update(first*steps_per_epoch)
+        del state
+    for epoch in range(first, args.epochs):
         encoder.train()
         generator.train()
         if discriminator is not None:
@@ -488,7 +524,12 @@ def main():
         # ----- Validation & checkpoint selection -----
         val_str = ""
         if val_loader is not None:
-            metrics = evaluate(encoder, generator, val_loader, identity_lut, device)
+            rng = random.getstate()
+            random.seed(args.seed)
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(args.seed)
+                metrics = evaluate(encoder, generator, val_loader, identity_lut, device)
+            random.setstate(rng)
             score = metrics["lut_l1"] if metrics["lut_l1"] is not None else metrics["img_l1"]
             lut_part = f", val_lutL1={metrics['lut_l1']:.4f}" if metrics["lut_l1"] is not None else ""
             val_str = f" | val_imgL1={metrics['img_l1']:.4f}, val_PSNR={metrics['psnr']:.2f}dB{lut_part}"
@@ -500,11 +541,15 @@ def main():
             f"| epoch_time={format_duration(elapsed_epoch)}{val_str}"
         )
 
-        save_ckpt(last_path, epoch + 1)
+        history.append(dict(epoch=epoch+1, generator=avg_G, discriminator=avg_D,
+                            validation=metrics if val_loader is not None else None))
         if score < best_score:
             best_score = score
             save_ckpt(best_path, epoch + 1)
             print(f"  -> new best (score={best_score:.4f}); saved {best_path}")
+        save_ckpt(last_path, epoch + 1, full=True)
+        with open(os.path.join(args.save_dir, 'history.json'), 'w', encoding='utf-8') as f:
+            json.dump(history, f, indent=2)
         if args.save_every and (epoch + 1) % args.save_every == 0:
             save_ckpt(os.path.join(args.save_dir, f"lutgan_epoch_{epoch+1}.pth"), epoch + 1)
 
