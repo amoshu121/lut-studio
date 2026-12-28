@@ -5,18 +5,19 @@
 @media(max-width:810px){.panel{grid-template-columns:repeat(2,1fr)}.grade{display:flex;justify-content:flex-start}.grade canvas{width:44px}}
 </style></head><body><main>
 <header><span class="logo"><i class="mark"></i>LUT Studio</span><a href="https://github.com/amoshu121/lut-studio">View code ↗</a></header>
-<h1>One frame, <em>four looks.</em></h1>
+<h1>One frame, <em>five looks.</em></h1>
 <section class="stage"><div><div class="image" id="stage"><canvas id="result"></canvas><canvas id="input"></canvas><span class="tag" style="left:14px">Original</span><span class="tag" id="active" style="right:14px">Ember</span><div class="blade"><b>‹ ›</b></div><input type="range" id="split" min="0" max="100" value="45" aria-label="Compare original and graded photo"></div>
 <div class="tools"><label class="button" for="file">＋ Open photo</label><input hidden type="file" id="file" accept="image/png,image/jpeg,image/webp"><span class="muted" id="status" role="status">Loading example…</span><button id="reset">Reset</button></div></div>
 <aside class="panel"><span class="cap">Color profile</span>
 <button class="grade" data-name="adaptive"><canvas></canvas><span>Adaptive<small>Neural · tailored to this photo</small></span></button>
+<button class="grade" data-name="reflection"><canvas></canvas><span>Reflection<small>33³ · Reference GAN</small></span></button>
 <button class="grade" data-name="ember"><canvas></canvas><span>Ember<small>Warm highlights</small></span></button>
 <button class="grade" data-name="lagoon"><canvas></canvas><span>Lagoon<small>Cool shadows</small></span></button>
 <button class="grade" data-name="silver"><canvas></canvas><span>Silver<small>Soft monochrome</small></span></button>
 <label class="row" for="level">Strength <output id="percent">100%</output></label>
 <input type="range" min="0" max="100" value="100" id="level">
 <button id="export">Download .cube ↓</button><button id="save">Save graded PNG</button></aside></section>
-<footer><span>9³ RGB grid · Trilinear interpolation · Photos stay on your device</span><span>Sample by <a href="https://commons.wikimedia.org/wiki/File:Mountain_Landscape_at_Sunset_(50299037338).jpg">Glacier National Park · Public domain</a></span></footer>
-<div class="muted">Adaptive predicts a new LUT for each photo using a network trained on MIT–Adobe FiveK expert edits for research. Ember, Lagoon and Silver use fixed tables. <a href="https://github.com/amoshu121/lut-studio#adaptive-neural-grading">Training and results ↗</a></div>
+<footer><span><span id="grid">9³</span> RGB grid · Trilinear interpolation · Photos stay on your device</span><span>Sample by <a href="https://commons.wikimedia.org/wiki/File:Mountain_Landscape_at_Sunset_(50299037338).jpg">Glacier National Park · Public domain</a></span></footer>
+<div class="muted">Adaptive predicts a new table for each photo. Reflection applies a fixed table inferred from the mountain photograph by the reference GAN. Both models trained on MIT–Adobe FiveK previews for research. <a href="https://github.com/amoshu121/lut-studio#reference-gan">Training and results ↗</a></div>
 </main><script src="neural.js"></script><script src="lab.js"></script></body></html>
 

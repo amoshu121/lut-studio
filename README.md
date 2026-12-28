@@ -2,11 +2,56 @@
 
 Fit a 3D color lookup table, inspect the result on a photograph and export a reusable `.cube` file.
 
-**[▶ Open the color lab](https://amoshu121.github.io/lut-studio/)**　 · 　[Quick start](#fit-a-table)　 · 　[Training](#image-conditioned-training)　 · 　[Checks](https://github.com/amoshu121/lut-studio/actions/workflows/checks.yml)
+**[▶ Open the color lab](https://amoshu121.github.io/lut-studio/)**　 · 　[Train in Colab](https://colab.research.google.com/github/amoshu121/lut-studio/blob/main/train.ipynb)　 · 　[Reference GAN](#reference-gan)　 · 　[Checks](https://github.com/amoshu121/lut-studio/actions/workflows/checks.yml)
 
 [![The mountain scene before and after neural grading, with a draggable divider and strength controls](docs/preview.png)](https://amoshu121.github.io/lut-studio/)
 
 *Adaptive at full strength on [Mountain Landscape at Sunset](https://commons.wikimedia.org/wiki/File:Mountain_Landscape_at_Sunset_(50299037338).jpg) by Glacier National Park, public domain.*
+
+### Reference GAN
+
+Choose **Reflection** in the demo to try the [33³ table](docs/reflection.cube) generated from the mountain photograph. Move the divider, lower the strength or export a new table. This profile keeps the same grade when you change the input image. **Adaptive** predicts a different grade for each photo.
+
+[![The reference GAN output shown on the right of the mountain scene](docs/reference.png)](https://amoshu121.github.io/lut-studio/)
+
+The [training pipeline](reference_lab.py) fine-tunes an ImageNet-pretrained ResNet-18, a volumetric generator and two discriminators on one T4. A reference photo supplies the look. The model predicts a grid of 35,937 RGB triplets for use in a separate photo or video editor.
+
+| Held-out comparisons at 128 × 128 | Pairs | Input PSNR | GAN PSNR | Input MAE | GAN MAE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ten programmed grades | 400 | 19.13 dB | **23.28 dB** | 0.0824 | **0.0473** |
+| Expert C edits | 40 | **18.98 dB** | 18.49 dB | **0.0812** | 0.0924 |
+| Combined | 440 | 19.11 dB | 22.55 dB | 0.0823 | 0.0514 |
+
+The combined score mostly reflects the ten programmed grades. On real edits, applying a single unrelated Expert C reference increased the error. PSNR here uses pooled mean squared error with a peak of 1. Averaging per-image PSNR instead gives 25.38 dB overall. The demo uses the second full run. The [first run](weights/reference-initial.json) scored 22.35 dB pooled on the same 440 pairs.
+
+#### Does a collection of references help?
+
+We set aside **150 more photographs** and ten unseen Expert C references. The single-reference result averages errors over all 1,500 combinations. For a consistent look, the exporter can also average the ten grids and apply that same table to each photo. All four methods use the same 128 × 128 input and target images.
+
+| Method | Pooled PSNR ↑ | RGB MAE ↓ |
+| --- | ---: | ---: |
+| Unchanged input | 18.73 dB | 0.0864 |
+| One reference | 17.44 dB | 0.1015 |
+| Average of ten reference tables | 18.77 dB | 0.0860 |
+| **Adaptive** | **19.96 dB** | **0.0740** |
+
+Using several references helped. The existing automatic model still came closest to the expert edits, so it remains the demo default. [Scores](weights/expert.json) · [Evaluation script](compare_expert.py)
+
+<details>
+<summary><b>Reproduce the reference experiment</b></summary>
+
+The [notebook](train.ipynb) uses the first 280 MIT–Adobe FiveK previews in a seeded shuffle for the GAN experiment. Content splits contain 180 training, 20 validation and 40 test scenes. Separate reference pools contain 20, 10 and 10 scenes. Each content scene appears in eleven looks. Ten have known grids. Expert C supplies the remaining target without grid labels. Validation grid MAE selected epoch 10 after 1,650 updates. Test grid MAE on the known looks was 0.0696. The extra experiment uses shuffled positions 4200–4349 for content and 4350–4359 for references, starting at zero.
+
+Install [requirements](requirements.txt) and use a trusted checkpoint from the notebook. A single reference can produce a full-resolution editing table on CPU.
+
+```sh
+python export_lut.py --ckpt lut/reference.pth --style docs/reflection.jpg --device cpu --image_size 128 --lut_path outputs/reflection.cube
+python export_lut.py --ckpt lut/reference.pth --style ref1.jpg ref2.jpg ref3.jpg --lut_path outputs/shared.cube
+```
+
+[Training history](weights/reference-history.json) · [Test report](weights/reference-test.json) · [Independent comparison](compare_expert.py)
+
+</details>
 
 ### Adaptive neural grading
 

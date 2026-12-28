@@ -1,16 +1,18 @@
 const $=id=>document.getElementById(id), buttons=[...document.querySelectorAll('.grade')];
-const tables={},n=9,raw=$('input'),result=$('result');
+const tables={},raw=$('input'),result=$('result');
+const side=table=>Math.round(Math.cbrt(table.length/3));
 let selected='adaptive',imageData,graded,frame,example,version=0,network;
 function grade(input, table) {
   const dst=new ImageData(input.width,input.height), x=input.data,y=dst.data;
+  const n=side(table),last=n-1,dy=n*3,dz=n*dy;
   for(let p=0;p<x.length;p+=4) {
-    const r=x[p]*8/255,g=x[p+1]*8/255,b=x[p+2]*8/255;
-    const u=Math.min(7,r|0),v=Math.min(7,g|0),w=Math.min(7,b|0);
-    const i=(u+9*v+81*w)*3,R=r-u,G=g-v,B=b-w;
+    const r=x[p]*last/255,g=x[p+1]*last/255,b=x[p+2]*last/255;
+    const u=Math.min(last-1,r|0),v=Math.min(last-1,g|0),w=Math.min(last-1,b|0);
+    const i=u*3+v*dy+w*dz,R=r-u,G=g-v,B=b-w;
     for(let k=0;k<3;k++){
       const a=i+k, t=table;
-      const lo=((1-R)*t[a]+R*t[a+3])*(1-G)+((1-R)*t[a+27]+R*t[a+30])*G;
-      const hi=((1-R)*t[a+243]+R*t[a+246])*(1-G)+((1-R)*t[a+270]+R*t[a+273])*G;
+      const lo=((1-R)*t[a]+R*t[a+3])*(1-G)+((1-R)*t[a+dy]+R*t[a+dy+3])*G;
+      const hi=((1-R)*t[a+dz]+R*t[a+dz+3])*(1-G)+((1-R)*t[a+dz+dy]+R*t[a+dz+dy+3])*G;
       y[p+k]=255*(lo*(1-B)+hi*B);
     }
     y[p+3]=x[p+3];
@@ -30,6 +32,7 @@ function select(name){
   selected=name;
   for(const btn of buttons)btn.setAttribute('aria-pressed',String(btn.dataset.name===name));
   $('active').textContent=name;
+  $('grid').textContent=side(tables[name])+'³';
   graded=grade(imageData,tables[name]);
   render();
 }
@@ -61,8 +64,8 @@ $('level').oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(
 $('save').onclick=()=>{if(graded){render();result.toBlob(blob=>download(blob,selected+'.png'))}};
 $('export').onclick=()=>{
   if(!graded)return;
-  const a=Number($('level').value)/100,lines=['LUT_3D_SIZE 9'];
-  for(let i=0;i<729;i++)lines.push([0,1,2].map(k=>((1-a)*(Math.floor(i/9**k)%9)/8+a*tables[selected][3*i+k]).toFixed(8)).join(' '));
+  const n=side(tables[selected]),a=Number($('level').value)/100,lines=['LUT_3D_SIZE '+n];
+  for(let i=0;i<n**3;i++)lines.push([0,1,2].map(k=>((1-a)*(Math.floor(i/n**k)%n)/(n-1)+a*tables[selected][3*i+k]).toFixed(8)).join(' '));
   download(new Blob([lines.join('\n')+'\n'],{type:'text/plain'}),selected+'-'+$('level').value+'.cube');
 };
 $('file').onchange=async e=>{
@@ -79,7 +82,7 @@ async function init(){
     const name=btn.dataset.name, file=await fetch(name+'.cube');
     if(!file.ok)throw Error(name);
     const values=(await file.text()).trim().split('\n').slice(1).join(' ').split(/\s+/).map(Number);
-    if(values.length!==2187||!values.every(Number.isFinite))throw Error('Invalid grid');
+    if(values.length!==3*(name==='reflection'?33:9)**3||!values.every(Number.isFinite))throw Error('Invalid grid');
     tables[name]=values;btn.onclick=()=>select(name);
   }
   const img=new Image();img.src='reflection.jpg';await img.decode();example=img;show(img);

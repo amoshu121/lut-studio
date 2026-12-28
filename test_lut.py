@@ -7,6 +7,17 @@ from modules import apply_lut_3d, create_identity_lut, GAN3DLUTGenerator, StyleE
 
 
 class LutTest(unittest.TestCase):
+    def test_multi_reference_blend(self):
+        from export_lut import mean_table
+        grid = create_identity_lut(5)
+        def generate(z, identity):
+            return ((1-z)*identity + z*identity.flip(-1))[None]
+        values = [torch.tensor(.2), torch.tensor(.8)]
+        merged = mean_table(torch.nn.Identity(), generate, grid, iter(values))
+        torch.testing.assert_close(merged, .5*(grid + grid.flip(-1)))
+        with self.assertRaises(ValueError):
+            mean_table(torch.nn.Identity(), generate, grid, [])
+
     def test_red_changes_first(self):
         with tempfile.TemporaryDirectory() as root:
             file = Path(root) / "identity.cube"
